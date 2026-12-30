@@ -34,6 +34,7 @@ import { api, getSession, saveSession, states, stamp, ticketNo, dayKey } from '.
 import WaveArt from './WaveArt.vue'
 import TrendChart from './TrendChart.vue'
 import TicketDetail from './TicketDetail.vue'
+import TicketTable from './TicketTable.vue'
 
 const session = ref(getSession())
 const reducedMotion = useReducedMotion()
@@ -109,6 +110,18 @@ const today = dayKey(new Date()),
   }).format(new Date())
 const count = (key) => tickets.value.filter((t) => t.status === key).length
 const closed = computed(() => count('DONE') + count('REJECTED'))
+const queueStatuses = computed(() => [
+  { key: 'ALL', name: '全部', total: tickets.value.length },
+  ...Object.entries(states).map(([key, { name }]) => ({ key, name, total: count(key), color: states[key].color })),
+  { key: 'CLOSED', name: '全部已办结', total: closed.value },
+])
+const hasQueueFilters = computed(() => !!query.value.trim() || priority.value !== 'ALL' || filter.value !== 'ALL')
+function resetQueueFilters() {
+  filter.value = 'ALL'
+  query.value = ''
+  priority.value = 'ALL'
+  pageIndex.value = 1
+}
 const metrics = computed(() => [
   {
     title: '工单总量',
@@ -171,7 +184,7 @@ const filtered = computed(() =>
     return (
       match &&
       (priority.value === 'ALL' || t.priority === priority.value) &&
-      [t.title, t.customer, t.orderId, ticketNo(t.id), t.category]
+      [t.title, t.customer, t.orderId, t.product, ticketNo(t.id), t.category]
         .join(' ')
         .toLowerCase()
         .includes(query.value.trim().toLowerCase())
@@ -235,10 +248,8 @@ function route() {
 }
 function go(key, status = 'ALL') {
   if (key === 'tickets') {
+    resetQueueFilters()
     filter.value = status
-    query.value = ''
-    priority.value = 'ALL'
-    pageIndex.value = 1
   }
   location.hash = key
   route()
@@ -314,6 +325,7 @@ async function act(action, note) {
   }
 }
 watch([filter, priority, query], () => (pageIndex.value = 1))
+watch(totalPages, (pages) => { if (pageIndex.value > pages) pageIndex.value = pages })
 watch(knowledgeQuery, async (value) => {
   const seq = ++searchSeq
   if (!value.trim()) {
@@ -343,9 +355,9 @@ function keys(e) {
       ...document
         .querySelector('[role="dialog"]')
         .querySelectorAll(
-          'button:not(:disabled),input,select,textarea,summary',
+          'button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,a[href]',
         ),
-    ]
+    ].filter((node) => node.getClientRects().length > 0)
     if (!nodes.length) return
     if (e.shiftKey && document.activeElement === nodes[0]) {
       e.preventDefault()
@@ -357,12 +369,12 @@ function keys(e) {
   }
 }
 watch(
-  () => Boolean(detail.value || creating.value || activePolicy.value),
-  async (open) => {
-    document.body.style.overflow = open ? 'hidden' : ''
-    if (open) {
+  () => detail.value ? 'ticket' : creating.value ? 'create' : activePolicy.value ? 'policy' : null,
+  async (dialog) => {
+    document.body.style.overflow = dialog ? 'hidden' : ''
+    if (dialog) {
       await nextTick()
-      if (!creating.value)
+      if (dialog !== 'create')
         document.querySelector('[role="dialog"] button')?.focus()
     }
   },
@@ -539,117 +551,66 @@ onUnmounted(() => {
             </div></template
           >
           <template v-if="page === 'tickets' || page === 'overview'"
-            ><div v-if="page === 'tickets'" class="page-title">
-              <div>
-                <h1>工单中心</h1>
-                <p>
-                  共 {{ tickets.length }} 个工单 ·
-                  {{ count('REVIEW') }} 个待审核
-                </p>
-              </div>
-              <button class="primary" v-if="writable" @click="openCreate">
-                <Plus :size="16" />新建工单
+          >
+            <div v-if="page === 'tickets'" class="page-title queue-title">
+              <h1>工单中心</h1>
+              <button v-if="writable" class="primary" @click="openCreate">
+                <Plus :size="17" />新建工单
               </button>
             </div>
-            <section class="panel table-card">
-              <div class="panel-head">
-                <h2>
-                  <Inbox :size="17" />{{
-                    page === 'overview' ? '最近工单' : '工单队列'
-                  }}
-                </h2>
-                <button
-                  v-if="page === 'overview'"
-                  class="text-btn"
-                  @click="go('tickets')"
-                >
-                  查看全部 <ArrowRight :size="14" /></button
-                ><span v-else class="muted tiny"
-                  >{{ filtered.length }} 条结果</span
-                >
+
+            <section class="panel table-card" :class="{ 'queue-panel': page === 'tickets' }">
+              <div v-if="page === 'overview'" class="panel-head">
+                <h2><Inbox :size="17" />最近工单</h2>
+                <button class="text-btn" @click="go('tickets')">查看全部 <ArrowRight :size="14" /></button>
               </div>
-              <div v-if="page === 'tickets'" class="filters">
-                <label class="search"
-                  ><Search :size="16" /><input
-                    v-model="query"
-                    placeholder="搜索工单、订单或客户"
-                    aria-label="搜索工单" /></label
-                ><select v-model="filter" aria-label="按状态筛选">
-                  <option value="ALL">全部状态</option>
-                  <option v-for="(s, k) in states" :value="k">
-                    {{ s.name }}
-                  </option>
-                  <option value="CLOSED">全部已办结</option></select
-                ><select v-model="priority" aria-label="按优先级筛选">
-                  <option value="ALL">全部优先级</option>
-                  <option value="HIGH">高优先级</option>
-                  <option value="NORMAL">普通优先级</option>
-                </select>
-              </div>
-              <div class="table-scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>工单信息</th>
-                      <th>客户</th>
-                      <th>优先级</th>
-                      <th>处理状态</th>
-                      <th>创建时间</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="t in rows" :key="t.id" @click="openTicket(t.id)">
-                      <td>
-                        <button
-                          class="ticket-link"
-                          @click.stop="openTicket(t.id)"
-                        >
-                          {{ t.title }}</button
-                        ><small class="mono">{{ ticketNo(t.id) }}</small>
-                      </td>
-                      <td>{{ t.customer }}</td>
-                      <td>
-                        <span class="priority" :class="t.priority"
-                          ><i></i
-                          >{{
-                            t.priority === 'HIGH' ? '高优先级' : '普通'
-                          }}</span
-                        >
-                      </td>
-                      <td>
-                        <span class="pill" :class="t.status">{{
-                          states[t.status].name
-                        }}</span>
-                      </td>
-                      <td class="time">{{ stamp(t.created) }}</td>
-                      <td><ChevronRight :size="14" /></td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <div v-if="!rows.length" class="empty">
+              <template v-else>
+                <div class="queue-statuses" role="group" aria-label="按处理状态筛选">
+                  <button
+                    v-for="status in queueStatuses"
+                    :key="status.key"
+                    type="button"
+                    :aria-pressed="filter === status.key"
+                    @click="filter = status.key"
+                  >
+                    <i v-if="status.color" :style="{ background: status.color }" aria-hidden="true"></i>
+                    {{ status.name }} <span>{{ status.total }}</span>
+                  </button>
+                </div>
+                <div class="queue-toolbar">
+                  <label class="search">
+                    <Search :size="16" /><input v-model="query" placeholder="搜索工单、订单或客户" aria-label="搜索工单" />
+                  </label>
+                  <select v-model="priority" aria-label="按优先级筛选">
+                    <option value="ALL">全部优先级</option>
+                    <option value="HIGH">高优先级</option>
+                    <option value="NORMAL">普通优先级</option>
+                  </select>
+                  <button v-if="hasQueueFilters" type="button" class="text-btn queue-reset" @click="resetQueueFilters">
+                    <X :size="14" />清除筛选
+                  </button>
+                  <span class="queue-count" role="status">{{ filtered.length }} 条结果</span>
+                </div>
+              </template>
+
+              <TicketTable v-if="rows.length" :rows="rows" :compact="page === 'overview'" @open="openTicket" />
+              <div v-else class="empty">
                 <Inbox />没有符合条件的工单
+                <button v-if="page === 'tickets' && hasQueueFilters" class="secondary" @click="resetQueueFilters">
+                  查看全部工单
+                </button>
               </div>
               <div v-if="page === 'tickets'" class="pagination">
-                <span>第 {{ pageIndex }} / {{ totalPages }} 页</span
-                ><button
-                  class="icon-button"
-                  aria-label="上一页"
-                  :disabled="pageIndex <= 1"
-                  @click="pageIndex--"
-                >
-                  <ChevronLeft :size="16" /></button
-                ><button
-                  class="icon-button"
-                  aria-label="下一页"
-                  :disabled="pageIndex >= totalPages"
-                  @click="pageIndex++"
-                >
+                <span>第 {{ pageIndex }} / {{ totalPages }} 页</span>
+                <button class="icon-button" aria-label="上一页" :disabled="pageIndex <= 1" @click="pageIndex--">
+                  <ChevronLeft :size="16" />
+                </button>
+                <button class="icon-button" aria-label="下一页" :disabled="pageIndex >= totalPages" @click="pageIndex++">
                   <ChevronRight :size="16" />
                 </button>
-              </div></section
-          ></template>
+              </div>
+            </section>
+          </template>
           <template v-if="page === 'policies'"
             ><div class="page-title">
               <div>
