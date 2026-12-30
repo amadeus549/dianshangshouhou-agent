@@ -1,0 +1,16 @@
+node_modules/
+dist/
+target/
+data/
+.runtime/
+*.log
+.env
+.env.*
+!.env.example
+.venv/
+*.pem
+*.key
+*apikey*.txt
+.idea/
+
+__pycache__/

@@ -1,0 +1,55 @@
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: echodesk
+      MYSQL_USER: echodesk
+      MYSQL_PASSWORD: ${ECHO_DB_PASSWORD:?Set ECHO_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost --silent"]
+      interval: 4s
+      timeout: 3s
+      retries: 25
+  backend:
+    build:
+      context: .
+      target: backend
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      ECHO_DB_URL: jdbc:mysql://mysql:3306/echodesk?characterEncoding=UTF-8&serverTimezone=Asia/Shanghai
+      ECHO_DB_USER: echodesk
+      ECHO_DB_PASSWORD: ${ECHO_DB_PASSWORD}
+      ECHO_ADMIN_PASSWORD: ${ECHO_ADMIN_PASSWORD:?Set ECHO_ADMIN_PASSWORD}
+      ECHO_VIEWER_PASSWORD: ${ECHO_VIEWER_PASSWORD:-}
+      ECHO_JWT_SECRET: ${ECHO_JWT_SECRET:?Set ECHO_JWT_SECRET}
+      ECHO_AGENT_URL: http://agent:8000
+      ECHO_AGENT_TOKEN: ${ECHO_AGENT_TOKEN:?Set ECHO_AGENT_TOKEN}
+  agent:
+    build:
+      context: .
+      target: agent
+    environment:
+      ECHO_AGENT_TOKEN: ${ECHO_AGENT_TOKEN}
+      ECHO_MODEL_URL: ${ECHO_MODEL_URL:-https://api.deepseek.com}
+      ECHO_MODEL: ${ECHO_MODEL:-deepseek-flash}
+      ECHO_MODEL_KEY: ${ECHO_MODEL_KEY:-}
+      ECHO_MILVUS_URI: ${ECHO_MILVUS_URI:-data/knowledge.db}
+      ECHO_MILVUS_TOKEN: ${ECHO_MILVUS_TOKEN:-}
+    volumes:
+      - agent-data:/app/data
+  frontend:
+    build:
+      context: .
+      target: frontend
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:5173:80"
+volumes:
+  mysql-data:
+  agent-data:
