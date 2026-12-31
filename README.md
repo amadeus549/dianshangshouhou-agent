@@ -40,21 +40,21 @@ Java 对 Agent 请求设置超时、并发上限与短暂冷却。连接失败�
 
 ## 本机打开与调试
 
-当前本机使用独立 MySQL 8.0.46 实例，端口 **33316**，目录位于 `.runtime/mysql8`。已安装的 MySQL80 服务使用自己的数据目录。此工作区的测试配置已写入被忽略的 `.runtime/`。旧版 H2 文件保存在 `data/echodesk.mv.db`，MySQL 从新演示库启动。
+当前本机使用监听 **3306** 的 MySQL 8 服务，项目数据库及业务账号均为 `echodesk`。连接配置保存在被 Git 忽略的 `.runtime/backend-local.properties`。原先 `33316` 上的隔离库保留在 `.runtime/mysql8`，用于回退和检查历史数据。
 
 ### 这台电脑的启动顺序
 
-1. IntelliJ IDEA 打开 `backend/`，运行「Echo Spring Boot」。前置 Maven 任务会启动或复用项目的隔离 MySQL，等 33316 就绪后启动 Java。控制台应显示 Tomcat 监听 8080。
+1. 确认 Windows 上的 MySQL 服务已监听 `3306`。在 IntelliJ IDEA 打开 `backend/`，运行「Echo Spring Boot」。控制台应显示 Tomcat 监听 `8080`。
 2. PyCharm 打开 `agent/`，使用项目解释器 `D:\agent-xiangmu\.runtime\agent-venv\Scripts\python.exe`，运行「Echo FastAPI」。[健康检查](http://127.0.0.1:8000/health) 应返回 `up`。
 3. 在 Trae CN 中打开 `D:\agent-xiangmu\frontend`，在该目录的终端执行 `npm.cmd run dev -- --strictPort`，然后打开 [Vue 工作台](http://127.0.0.1:5173/)。已有依赖时直接运行。若缺少 `node_modules`，先执行 `npm.cmd ci`。
 
 ### IntelliJ IDEA · Java 后端
 
-打开 `backend/pom.xml` 并导入 Maven。Project SDK 选择 JDK 17 或更高版本，源码以 Java 17 编译。使用共享运行配置「Echo Spring Boot」。该配置运行前置任务 `exec:exec@ensure-local-mysql`。Windows 本机配置指向 33316 上的 `echodesk` 时，任务使用原数据目录启动数据库；已启动时复用。数据库在后台运行，停止 Java 后仍可供 IDEA 数据库窗口查询。前置任务跳过其他数据库地址。要用命令行启动，在项目根目录运行 `.\scripts\start-local-mysql.ps1` 后用另一终端执行 `.\start.ps1`，源码重新构建使用 `.\start.ps1 -Build`。
+打开 `backend/pom.xml` 并导入 Maven。Project SDK 选择 JDK 17 或更高版本，源码以 Java 17 编译。使用共享运行配置「Echo Spring Boot」。连接 `3306` 时，前置 Maven 任务会跳过隔离库启动。使用命令行时，在项目根目录执行 `.\start.ps1`，需要重新构建源码时执行 `.\start.ps1 -Build`。
 
-若要从 IDEA 查看表和工单，可在 **Database → New → Data Source → MySQL** 中填写主机 `127.0.0.1`、端口 `33316`、数据库及账号 `echodesk`。密码取自本机 `.runtime/backend-local.properties` 中的 `ECHO_DB_PASSWORD`。
+若要从 IDEA 查看表和工单，可在 **Database → New → Data Source → MySQL** 中填写主机 `127.0.0.1`、端口 `3306`、数据库及账号 `echodesk`。密码取自本机 `.runtime/backend-local.properties` 中的 `ECHO_DB_PASSWORD`。
 
-新环境先创建 UTF-8 的 `echodesk` 库和专用账号，再设置 `ECHO_DB_URL`、`ECHO_DB_USER`、`ECHO_DB_PASSWORD`、私有的 `ECHO_JWT_SECRET`（至少 32 字符）、`ECHO_ADMIN_PASSWORD` 和与 Python 一致的 `ECHO_AGENT_TOKEN`。可通过 `ECHO_VIEWER_PASSWORD` 创建只读账号。密码首次启动时以 BCrypt 散列入库，已有账号保留原密码。默认 Java 地址为 `127.0.0.1:8080`。本机隔离数据库重启可运行 `.\scripts\start-local-mysql.ps1`。
+新环境先创建 UTF-8 的 `echodesk` 库和专用账号，再设置 `ECHO_DB_URL`、`ECHO_DB_USER`、`ECHO_DB_PASSWORD`、私有的 `ECHO_JWT_SECRET`（至少 32 字符）、`ECHO_ADMIN_PASSWORD` 和与 Python 一致的 `ECHO_AGENT_TOKEN`。可通过 `ECHO_VIEWER_PASSWORD` 创建只读账号。密码首次启动时以 BCrypt 散列入库，已有账号保留原密码。默认 Java 地址为 `127.0.0.1:8080`。已经初始化过隔离库的 Windows 工作区仍可使用 `33316`。当 `ECHO_DB_URL` 指向该隔离库时，IDEA 的前置 Maven 任务会启动或复用它。
 
 ### PyCharm · Agent 服务
 
