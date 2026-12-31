@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [frontend](frontend) | Vue 3、Vite、Element Plus、Axios | 登录、工单队列、详情与审核、向量入库、日志 |
 | [backend](backend) | Java 17、Spring Boot 3、MyBatis-Plus、MySQL 8、Sa-Token | JWT 权限校验、工单状态机、审计事务、请求 FastAPI |
-| [agent](agent) | Python 3.13、FastAPI、LangChain、BGE、Milvus、OpenAI 兼容接口 | 意图识别、业务工具调用、政策语义召回、回复草稿 |
+| [agent](agent) | Python 3.13、FastAPI、LangChain、LangGraph、BGE、Milvus、OpenAI 兼容接口 | 意图识别、业务工具调用、政策语义召回、回复草稿和多轮政策问答 |
 
 前端使用 Motion for Vue 为登录和运营总览添加短转场，使用 Element Plus 的骨架屏在加载时保留布局，并遵循系统的减少动态效果设置。[Motion for Vue](https://motion.dev/docs/vue) · [Element Plus Skeleton](https://element-plus.org/en-US/component/skeleton.html)
 
@@ -27,6 +27,8 @@ Java 向 Agent 提供当前工单、脱敏订单事实、同订单已办结工�
 政策入库使用 `BAAI/bge-small-zh-v1.5` 生成 512 维向量。语料和编码模型指纹标识集合，重复同步执行幂等 upsert。Agent 接到首次分析也会确认当前集合已入库。语义召回返回编号、原文与余弦分数。默认使用官方 Milvus Lite 文件存储，配置远程 URI 可切换到独立 Milvus。知识库页面同时保留 Java 的 BM25 关键词搜索。
 
 Java 对 Agent 请求设置超时、并发上限与短暂冷却。连接失败、模型异常、向量检索异常或分析缺失时，Java 用本地规则与 BM25 生成草稿，工单照常进入人工审核。
+
+工单详情中的「售后政策助手」支持按工单追问。FastAPI 用 LangGraph 依次检索 Milvus、生成答复、校验模型选出的政策编号。Java 从业务政策表取回引用原文，按工单把问题、答复和引用快照写入 MySQL 的 `ticket_policy_turn`。问答可以在服务重启后继续，每次检索使用最近四轮问题作为有限上下文。模型不可用或引用校验失败时，Java 回传 BM25 命中的原文。问答不会触发工单状态流转或写入人工审核记录。[LangGraph Graph API](https://docs.langchain.com/oss/python/langgraph/overview)
 
 ### Java 后端三层架构
 
@@ -93,9 +95,10 @@ npm.cmd run dev
 | POST /api/auth/login、GET /api/auth/me | 登录签发 JWT、获取当前账号 |
 | GET /api/workspace、GET /api/tickets/{id} | 工单总览、详情及审计 |
 | POST /api/tickets、POST /api/tickets/{id}/{action} | 创建及状态迁移，写操作需要客服权限 |
+| GET /api/tickets/{id}/policy-chat、POST /api/tickets/{id}/policy-chat | 查询最近 30 轮政策问答，发送问题需要客服权限 |
 | GET /api/policies、GET /api/policies/search | 浏览政策、按关键词查询 |
 | POST /api/policies/index | 管理员触发语料向量化入库 |
-| POST /v1/analyze、POST /v1/knowledge/index | Java 到 FastAPI 的内部调用，需要 X-Agent-Token |
+| POST /v1/analyze、POST /v1/policy-chat、POST /v1/knowledge/index | Java 到 FastAPI 的内部调用，需要 X-Agent-Token |
 
 Sa-Token 使用无状态 JWT，默认有效期 2 小时。每次受限操作从 MySQL 读取角色权限。前端退出清除当前标签页的令牌，已签发的 JWT 自然过期。错误响应统一为 `code` 与 `message`。常用状态码为 401、403、409 和 503。
 
@@ -104,12 +107,12 @@ Sa-Token 使用无状态 JWT，默认有效期 2 小时。每次受限操作从 
 ```powershell
 mvn -f backend/pom.xml test
 npm.cmd --prefix frontend run build
-.\scripts\verify-deepseek.ps1
+.\scripts\verify-deepseek.ps1 -Port 5173 -VerifyPolicyChat
 # 关闭 FastAPI 后运行降级验收
-.\scripts\verify-deepseek.ps1 -ExpectFallback
+.\scripts\verify-deepseek.ps1 -Port 5173 -ExpectFallback -VerifyPolicyChat
 ```
 
-真实验收脚本建一张合成工单，登录、向量入库、执行三种工具、人工审核。首次验收工单 TK-25 命中 KB-002，历史工具读回同订单的 TK-11，MySQL 最终状态为 DONE。停止 FastAPI 后，TK-26 使用 Java 规则和 BM25 进入待审，随后办结。[查看真实工单界面](docs/rest-agent-ticket.png)
+验收脚本用合成订单登录、建单、确认三种工具实调并通过人工审核，再读取已保存的终态与审计记录。`-VerifyPolicyChat` 还会发送两轮政策提问，验证引用与历史记录。`-Port 5173` 走 Vue 开发代理，省略时直连 Java `8080`。
 
 Java 单测使用 H2 的 MySQL 兼容模式，真实验收使用本机 MySQL 8。
 

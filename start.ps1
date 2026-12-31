@@ -1,15 +1,26 @@
 param([switch]$Build, [ValidateRange(1,65535)][int]$Port=8080)
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath $PSScriptRoot
+$backendSettings = @{}
+$backendConfig = Join-Path $PSScriptRoot '.runtime\backend-local.properties'
+if (Test-Path -LiteralPath $backendConfig) {
+    Get-Content -LiteralPath $backendConfig -Encoding UTF8 | ForEach-Object {
+        if ($_ -match '^\s*(ECHO_[A-Z0-9_]+)\s*=\s*(.*)$') {
+            $backendSettings[$Matches[1]] = $Matches[2]
+        }
+    }
+}
 $local=Join-Path $PSScriptRoot '.runtime\rest-local.json'
 if(Test-Path $local){
     (Get-Content -LiteralPath $local -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object {
-        if(![Environment]::GetEnvironmentVariable($_.Name,'Process')){
+        if (!$backendSettings.ContainsKey($_.Name) -and $null -eq [Environment]::GetEnvironmentVariable($_.Name, 'Process')) {
             [Environment]::SetEnvironmentVariable($_.Name,[string]$_.Value,'Process')
         }
     }
 }
-if(!$env:ECHO_JWT_SECRET -or $env:ECHO_JWT_SECRET.Length -lt 32){throw 'Set ECHO_JWT_SECRET to a private value of at least 32 characters.'}
+$jwtSecret = [Environment]::GetEnvironmentVariable('ECHO_JWT_SECRET', 'Process')
+if ($null -eq $jwtSecret) { $jwtSecret = $backendSettings.ECHO_JWT_SECRET }
+if (!$jwtSecret -or $jwtSecret.Length -lt 32) { throw 'Set ECHO_JWT_SECRET to a private value of at least 32 characters.' }
 $javaBins=@()
 if($env:JAVA_HOME){$javaBins += (Join-Path $env:JAVA_HOME 'bin\java.exe')}
 $javaBins += @(Get-Command java.exe -All -ErrorAction SilentlyContinue | ForEach-Object Source)

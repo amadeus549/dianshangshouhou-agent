@@ -186,6 +186,37 @@ class WorkflowTest {
   }
 
   @Test
+  void policyChatPersistsCitationsWithoutChangingTheTicket() throws Exception {
+    long id = ticket();
+    long other = ticket();
+    String admin = login("admin", "TestingAdmin");
+    String viewer = login("viewer", "TestingViewer");
+    String endpoint = "/api/tickets/" + id + "/policy-chat";
+    mvc.perform(get(endpoint)).andExpect(status().isUnauthorized());
+    mvc.perform(post(endpoint).header("Authorization", viewer).contentType("application/json")
+        .content("{\"question\":\"什么是质量换货\"}")).andExpect(status().isForbidden());
+    mvc.perform(post(endpoint).header("Authorization", admin).contentType("application/json")
+        .content("{\"question\":\"  \"}")).andExpect(status().isBadRequest());
+    mvc.perform(post(endpoint).header("Authorization", admin).contentType("application/json")
+        .content("{\"question\":\"质量问题换货需要哪些故障凭证\"}"))
+        .andExpect(status().isCreated()).andExpect(jsonPath("$[0].author").value("admin"))
+        .andExpect(jsonPath("$[0].retrieval").value("BM25"))
+        .andExpect(jsonPath("$[0].citations[0].id").value("KB-002"));
+    mvc.perform(post(endpoint).header("Authorization", admin).contentType("application/json")
+        .content("{\"question\":\"那还要带什么呢？\"}"))
+        .andExpect(status().isCreated()).andExpect(jsonPath("$.length()").value(2))
+        .andExpect(jsonPath("$[1].citations[0].id").value("KB-002"));
+    mvc.perform(get(endpoint).header("Authorization", viewer))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2))
+        .andExpect(jsonPath("$[1].question").value("那还要带什么呢？"));
+    mvc.perform(get("/api/tickets/" + other + "/policy-chat").header("Authorization", admin))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+    assertThat(tickets.detail(id).ticket().version()).isZero();
+    assertThat(tickets.detail(id).ticket().status()).isEqualTo("NEW");
+    assertThat(tickets.detail(id).events()).hasSize(1);
+  }
+
+  @Test
   void retrievalAndPolicyBoundaries() {
     Map<String, String> examples = Map.of(
       "商品买错想退货退款",

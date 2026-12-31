@@ -51,6 +51,13 @@ public final class Domain {
 
   public record Hit(String id, String title, String excerpt, double score) {}
 
+  public record PolicyQuestion(String question) {}
+
+  public record PolicyCitation(String id, String title, String excerpt) {}
+
+  public record PolicyTurn(long id, String author, String question, String answer, String retrieval,
+                           List<PolicyCitation> citations, LocalDateTime created) {}
+
   public record Workspace(List<Row> tickets, List<Event> events, String model) {}
 
   public record UserAccount(String username, String passwordHash, String role) {}

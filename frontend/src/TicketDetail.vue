@@ -4,6 +4,7 @@ import { ArrowRight, BadgeCheck, Check, Clock3, FileText, History, LoaderCircle,
 import { m, useReducedMotion } from 'motion-v'
 import { states, stamp, ticketNo } from './data'
 import TicketAnalysis from './TicketAnalysis.vue'
+import TicketPolicyAssistant from './TicketPolicyAssistant.vue'
 
 const props = defineProps({ data: Object, busy: Boolean, writable: Boolean })
 const emit = defineEmits(['close', 'command'])
@@ -94,13 +95,16 @@ function submitReview() {
         </div>
 
         <div class="ticket-detail-grid">
-          <TicketAnalysis
-            :analysis="data.analysis"
-            :waiting="pendingSupplement"
-            :busy="busy"
-            :can-analyze="canAnalyze"
-            @analyze="emit('command', 'analyze', '')"
-          />
+          <div class="ticket-analysis-stack">
+            <TicketAnalysis
+              :analysis="data.analysis"
+              :waiting="pendingSupplement"
+              :busy="busy"
+              :can-analyze="canAnalyze"
+              @analyze="emit('command', 'analyze', '')"
+            />
+            <TicketPolicyAssistant :key="data.ticket.id" :ticket-id="data.ticket.id" :writable="writable" />
+          </div>
 
           <aside class="ticket-review-rail">
             <section class="review-card" aria-labelledby="review-heading">
@@ -193,7 +197,7 @@ function submitReview() {
 .order-facts b, .order-facts span:last-child:not(:nth-child(3)) { text-align: right; }
 .order-facts span { color: #607466; font-size: 11px; }
 .ticket-detail-grid { align-items: start; }
-.ticket-review-rail { display: grid; min-width: 0; align-content: start; gap: 14px; }
+.ticket-analysis-stack, .ticket-review-rail { display: grid; min-width: 0; align-content: start; gap: 14px; }
 .review-card { overflow: hidden; }
 .review-card-head { padding: 13px 15px; background: #f2f6ef; border-bottom: 1px solid #e3ebe1; }
 .review-card-head h3, .history-card h3 { font-size: 15px; color: #2e4639; }
@@ -231,7 +235,7 @@ function submitReview() {
 .ticket-timeline p { margin-top: 3px; color: #536959; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 750px) {
   .ticket-context, .ticket-detail-grid { grid-template-columns: minmax(0, 1fr); gap: 11px; }
-  .ticket-review-rail { gap: 11px; }
+  .ticket-analysis-stack, .ticket-review-rail { gap: 11px; }
   .ticket-intro { display: block; margin-bottom: 12px; }
   .detail-title { margin-bottom: 4px; }
   .review-jump { display: inline-flex; margin-left: 8px; padding: 2px 6px; }

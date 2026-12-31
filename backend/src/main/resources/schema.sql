@@ -25,3 +25,10 @@ CREATE TABLE IF NOT EXISTS ticket_event (
 CREATE TABLE IF NOT EXISTS app_user (
   username VARCHAR(40) PRIMARY KEY, password_hash VARCHAR(100) NOT NULL, app_role VARCHAR(16) NOT NULL
 );
+CREATE TABLE IF NOT EXISTS ticket_policy_turn (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY, ticket_id BIGINT NOT NULL,
+  author VARCHAR(40) NOT NULL, question VARCHAR(500) NOT NULL, answer VARCHAR(2000) NOT NULL,
+  retrieval VARCHAR(12) NOT NULL, citations_json LONGTEXT NOT NULL, created TIMESTAMP NOT NULL,
+  FOREIGN KEY (ticket_id) REFERENCES ticket(id),
+  KEY ix_policy_turn_ticket (ticket_id,id)
+);

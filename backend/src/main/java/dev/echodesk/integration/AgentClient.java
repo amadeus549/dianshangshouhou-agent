@@ -16,6 +16,8 @@ public class AgentClient {
   public record Payload(String title, String detail, String intent, String recommendation, Map<String,Object> order,
                  List<Policy> policies, List<HistoryCase> history) {}
   public record Reply(String intent, String draft, List<String> checks, List<Hit> citations, String retrieval) {}
+  public record PolicyChatPayload(String question, List<String> previousQuestions, List<Policy> policies) {}
+  public record PolicyChatReply(String answer, List<String> citationIds) {}
 
   private final RestClient http;
   private final boolean configured;
@@ -43,6 +45,17 @@ public class AgentClient {
       retryAfter.set(System.currentTimeMillis() + 10_000);
       return Optional.empty();
     } finally { capacity.release(); }
+  }
+
+  public Optional<PolicyChatReply> askPolicy(PolicyChatPayload payload) {
+    if (!configured || System.currentTimeMillis() < retryAfter.get() || !capacity.tryAcquire()) return Optional.empty();
+    try {
+      return Optional.ofNullable(http.post().uri("/v1/policy-chat").body(payload).retrieve().body(PolicyChatReply.class));
+    } catch (org.springframework.web.client.RestClientException ex) {
+      return Optional.empty();
+    } finally {
+      capacity.release();
+    }
   }
 
   public Map<?,?> index(List<Policy> policies) {

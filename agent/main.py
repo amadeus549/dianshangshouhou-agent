@@ -15,6 +15,7 @@ from langsmith import tracing_context
 from pydantic import BaseModel, Field, ValidationError
 
 from knowledge import Knowledge
+from policy_chat import PolicyChatDraft, build_policy_graph
 
 app = FastAPI(title="Echo Desk Agent", version="2.0")
 log = logging.getLogger("uvicorn.error")
@@ -66,6 +67,11 @@ class Analysis(Draft):
     retrieval: Literal["Milvus"] = "Milvus"
 
 
+class PolicyChat(Corpus):
+    question: str = Field(min_length=1, max_length=500)
+    previousQuestions: list[Annotated[str, Field(min_length=1, max_length=500)]] = Field(max_length=4)
+
+
 def authorized(token: Annotated[str, Header(alias="X-Agent-Token")] = ""):
     expected = os.getenv("ECHO_AGENT_TOKEN", "")
     if not expected or not hmac.compare_digest(token.encode(), expected.encode()):
@@ -87,15 +93,41 @@ def index(payload: Corpus):
         raise HTTPException(503, "Vector index unavailable") from None
 
 
-def analyze_ticket(job: TicketContext):
+def create_model():
     model_key = os.getenv("ECHO_MODEL_KEY", "")
     if not model_key:
         raise HTTPException(503, "Model configuration missing")
     base_url = os.getenv("ECHO_MODEL_URL", "https://api.deepseek.com").rstrip("/").removesuffix("/chat/completions")
     from urllib.parse import urlsplit
     extra = {"thinking": {"type": "disabled"}} if urlsplit(base_url).hostname == "api.deepseek.com" else None
-    model = ChatOpenAI(model=os.getenv("ECHO_MODEL", "deepseek-flash"), api_key=model_key, base_url=base_url,
-                       max_retries=0, timeout=13, max_tokens=650, temperature=0.15, extra_body=extra)
+    return ChatOpenAI(model=os.getenv("ECHO_MODEL", "deepseek-flash"), api_key=model_key, base_url=base_url,
+                      max_retries=0, timeout=13, max_tokens=650, temperature=0.15, extra_body=extra)
+
+
+policy_graph = build_policy_graph(knowledge, create_model)
+
+
+@app.post("/v1/policy-chat", response_model=PolicyChatDraft, dependencies=[Depends(authorized)])
+def policy_chat(job: PolicyChat):
+    try:
+        with tracing_context(enabled=False):
+            return policy_graph.invoke({
+                "question": job.question,
+                "previous_questions": job.previousQuestions,
+                "policies": [policy.model_dump() for policy in job.policies],
+            })["verified"]
+    except HTTPException:
+        raise
+    except (ValueError, ValidationError) as exc:
+        log.warning("Policy chat output invalid: %s", type(exc).__name__)
+        raise HTTPException(502, "Policy answer not grounded in retrieved sources") from None
+    except Exception as exc:
+        log.warning("Policy chat unavailable: %s", type(exc).__name__)
+        raise HTTPException(503, "Policy assistant unavailable") from None
+
+
+def analyze_ticket(job: TicketContext):
+    model = create_model()
     collection = knowledge.index([p.model_dump() for p in job.policies])
 
     @tool
