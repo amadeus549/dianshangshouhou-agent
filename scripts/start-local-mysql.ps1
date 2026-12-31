@@ -53,12 +53,11 @@ if (!$listener) {
         exit $LASTEXITCODE
     }
 
-    $outLog = Join-Path $root ".runtime/mysql-$Port.out.log"
     $errorLog = Join-Path $root ".runtime/mysql-$Port.err.log"
-    $arguments = @('--no-defaults', '--console', ('"--datadir=' + $directory + '"'),
+    $arguments = @('--no-defaults', ('"--log-error=' + $errorLog + '"'), ('"--datadir=' + $directory + '"'),
         "--port=$Port", '--bind-address=127.0.0.1', '--mysqlx=OFF', '--skip-log-bin')
-    $started = Start-Process -FilePath $mysqld -ArgumentList $arguments -WorkingDirectory $root -WindowStyle Hidden `
-        -RedirectStandardOutput $outLog -RedirectStandardError $errorLog -PassThru
+    # Let MySQL write its own log so the background process cannot hold Maven's output pipes open.
+    $started = Start-Process -FilePath $mysqld -ArgumentList $arguments -WorkingDirectory $root -WindowStyle Hidden -PassThru
 }
 
 function Test-MysqlReady {
